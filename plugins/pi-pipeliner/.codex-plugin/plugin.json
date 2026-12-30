@@ -1,0 +1,6 @@
+{
+  "name": "pi-pipeliner",
+  "version": "0.1.0",
+  "description": "Run local pi pipelines beside the current Codex chat on macOS.",
+  "hooks": "./hooks/hooks.json"
+}

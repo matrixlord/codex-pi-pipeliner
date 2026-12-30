@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pi Pipeliner</title>
+  <link rel="stylesheet" href="/panel.css">
+  <script defer src="/panel.js"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <span class="brand">Pi Pipeliner</span>
+      <time id="elapsed"></time>
+    </header>
+    <h1 id="name">Connecting…</h1>
+    <div class="bar">
+      <strong id="status" role="status"></strong>
+      <button id="stop" hidden>Stop</button>
+    </div>
+    <p id="issue" role="alert" hidden></p>
+    <form id="question" hidden></form>
+    <pre id="widgets" hidden></pre>
+    <pre id="steps" hidden></pre>
+    <pre id="report" hidden></pre>
+  </main>
+</body>
+</html>
