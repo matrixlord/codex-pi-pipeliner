@@ -1,28 +1,30 @@
+import type { Answer, PanelState, PiDialog, PiRecord, PiRequest, Reply } from './records.ts'
+
 const dialogs = new Set(['confirm', 'select', 'input', 'editor'])
 
-export function protocol(args, send, close) {
-  const name = args.replace(/^--debug\s+/, '').split(/\s/)[0]
-  const state = {
+export function protocol(args: string, send: (record: PiRequest) => void, close: () => void) {
+  const name = args.replace(/^--debug\s+/, '').split(/\s/)[0] ?? ''
+  const state: PanelState = {
     name, status: 'Waiting', messages: [], info: '', widgets: Object.create(null),
     started: null, ended: null, dialog: null
   }
-  const questions = []
+  const questions: PiDialog[] = []
   let failed = false
   let prompted = false
 
-  function keep(message) {
+  function keep(message?: string) {
     for (const text of [state.info, message]) {
       if (text?.trim()) state.messages.push(text.trim())
     }
     state.info = ''
   }
 
-  function error(message) {
+  function error(message: string) {
     failed = true
     keep('Error: ' + message)
   }
 
-  function finish(stopped) {
+  function finish(stopped: boolean) {
     keep()
     state.ended = Date.now()
     state.status = stopped ? 'Stopped' : failed ? 'Failed' : 'Completed'
@@ -31,30 +33,30 @@ export function protocol(args, send, close) {
     questions.length = 0
   }
 
-  function remove(question) {
+  function remove(question: PiDialog) {
     const index = questions.indexOf(question)
     if (index < 0) return
     questions.splice(index, 1)
     state.dialog = questions[0] ?? null
   }
 
-  function answer(reply) {
+  function answer(reply: Reply) {
     const question = state.dialog
     if (!question || reply.id !== question.id) return false
-    const response = { type: 'extension_ui_response', id: question.id }
-    if (reply.cancelled === true) response.cancelled = true
-    else if (question.method === 'confirm' && typeof reply.confirmed === 'boolean') {
-      response.confirmed = reply.confirmed
-    } else if (question.method !== 'confirm' && typeof reply.value === 'string'
+    let answer: Answer
+    if ('cancelled' in reply && reply.cancelled === true) answer = { cancelled: true }
+    else if (question.method === 'confirm' && 'confirmed' in reply && typeof reply.confirmed === 'boolean') {
+      answer = { confirmed: reply.confirmed }
+    } else if (question.method !== 'confirm' && 'value' in reply && typeof reply.value === 'string'
       && (question.method !== 'select' || question.options.includes(reply.value))) {
-      response.value = reply.value
+      answer = { value: reply.value }
     } else return false
     remove(question)
-    send(response)
+    send({ type: 'extension_ui_response', id: question.id, ...answer })
     return true
   }
 
-  function receive(record) {
+  function receive(record: PiRecord) {
     if (record.type === 'response') {
       if (!record.success) error(record.error)
       else if (record.id === 'commands' && !prompted) {
@@ -80,8 +82,8 @@ export function protocol(args, send, close) {
       else delete state.widgets[record.widgetKey]
     } else if (dialogs.has(record.method)) {
       questions.push(record)
-      state.dialog = questions[0]
-      if (record.timeout > 0) setTimeout(remove, record.timeout, record).unref()
+      state.dialog = questions[0] ?? null
+      if (record.timeout && record.timeout > 0) setTimeout(remove, record.timeout, record).unref()
     }
   }
 

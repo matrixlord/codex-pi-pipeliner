@@ -6,7 +6,7 @@ To write pipelines, see the [Pipeliner documentation](https://github.com/matrixl
 
 ## Install
 
-Install [pi](https://pi.dev) and [Pipeliner](https://github.com/matrixlord/pi-pipeliner) first. Make sure Codex can find `node` and `pi` on PATH. Enable the built-in browser in Codex desktop. On Linux, install `xdg-open`.
+Install [pi](https://pi.dev) and [Pipeliner](https://github.com/matrixlord/pi-pipeliner) first. Make sure Codex can find `node` (22.19+ on Node 22, or Node 24+) and `pi` on PATH. Enable the built-in browser in Codex desktop. On Linux, install `xdg-open`.
 
 ```bash
 codex plugin marketplace add https://github.com/matrixlord/codex-pi-pipeliner.git
@@ -38,7 +38,8 @@ The panel shows pi’s progress, warnings, errors and report. It also reports if
 ## Development
 
 ```bash
-node --test tests/pipeline.test.mjs
+npm ci
+npm test
 ```
 
 The version lives in [plugin.json](plugins/pi-pipeliner/plugin.json). Git tags use the same version with a `v` prefix.

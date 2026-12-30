@@ -2,17 +2,19 @@ import { createInterface } from 'node:readline'
 import { spawn } from 'node:child_process'
 import { writeFileSync } from 'node:fs'
 
-const emit = record => process.stdout.write(JSON.stringify(record) + '\n')
-const ui = (method, fields) => emit({ type: 'extension_ui_request', method, ...fields })
-const notify = (message, notifyType = 'info') => ui('notify', { message, notifyType })
+import type { PiRecord, PiRequest, Reply } from '../plugins/pi-pipeliner/records.ts'
+
+const emit = (record: PiRecord) => process.stdout.write(JSON.stringify(record) + '\n')
+const notify = (message: string, notifyType: 'info' | 'warning' | 'error' = 'info') =>
+  emit({ type: 'extension_ui_request', method: 'notify', message, notifyType })
 const mode = process.env.TEST_MODE
-const replies = []
+const replies: Reply[] = []
 const done = () => emit({ type: 'response', success: true, id: 'pipe' })
 
 if (process.argv.slice(2).join(' ') !== '--mode rpc') process.exit(2)
 
 for await (const line of createInterface({ input: process.stdin })) {
-  const request = JSON.parse(line)
+  const request: PiRequest = JSON.parse(line)
   if (request.type === 'get_commands') {
     if (mode === 'early') process.exit(7)
     if (mode === 'bad') {
@@ -28,16 +30,19 @@ for await (const line of createInterface({ input: process.stdin })) {
       done()
       setInterval(() => {}, 1000)
     } else if (mode === 'timeout') {
-      ui('input', { id: 'expired', title: 'First', timeout: 100 })
-      ui('confirm', { id: 'next', title: 'Second' })
+      emit({ type: 'extension_ui_request', method: 'input', id: 'expired', title: 'First', timeout: 100 })
+      emit({ type: 'extension_ui_request', method: 'confirm', id: 'next', title: 'Second', message: 'Continue?' })
     } else if (mode === 'dialogs') {
-      for (const method of ['select', 'confirm', 'input', 'editor']) {
-        ui(method, { id: method, title: method, options: ['A', 'B'] })
-      }
+      const type = 'extension_ui_request'
+      emit({ type, method: 'select', id: 'select', title: 'select', options: ['A', 'B'] })
+      emit({ type, method: 'confirm', id: 'confirm', title: 'confirm', message: 'Continue?' })
+      emit({ type, method: 'input', id: 'input', title: 'input', placeholder: 'Type here' })
+      emit({ type, method: 'editor', id: 'editor', title: 'editor', prefill: 'Draft' })
     } else if (mode === 'hold') {
+      if (!process.env.TEST_PID) throw new Error('Missing test PID file')
       const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'])
       writeFileSync(process.env.TEST_PID, String(child.pid))
-      ui('setWidget', { widgetKey: 'run', widgetLines: ['Running'] })
+      emit({ type: 'extension_ui_request', method: 'setWidget', widgetKey: 'run', widgetLines: ['Running'] })
       notify('Working')
     } else if (mode === 'failure') {
       notify('Parse failed', 'error')

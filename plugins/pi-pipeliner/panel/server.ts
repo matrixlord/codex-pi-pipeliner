@@ -2,18 +2,24 @@ import { randomBytes } from 'node:crypto'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
 import { readFileSync } from 'node:fs'
+import { stripTypeScriptTypes } from 'node:module'
+import type { createRun } from '../run.ts'
+
+function read(file: string) {
+  return readFileSync(new URL(file, import.meta.url), 'utf8')
+}
 
 const files = new Map([
-  ['/', 'index.html', 'text/html'],
-  ['/panel.js', 'panel.js', 'text/javascript'],
-  ['/panel.css', 'panel.css', 'text/css']
-].map(([path, file, mime]) => [path, { mime, content: readFileSync(new URL(file, import.meta.url)) }]))
+  ['/', { mime: 'text/html', content: read('index.html') }],
+  ['/panel.js', { mime: 'text/javascript', content: stripTypeScriptTypes(read('panel.ts')) }],
+  ['/panel.css', { mime: 'text/css', content: read('panel.css') }]
+])
 
-export async function openPanel(run) {
+export async function openPanel(run: ReturnType<typeof createRun>) {
   const token = randomBytes(32).toString('hex')
   let lastSeen = Date.now()
   const server = createServer({ requestTimeout: 10000 }, async (request, response) => {
-    const reply = (code, body = '', mime = 'text/plain') => {
+    const reply = (code: number, body = '', mime = 'text/plain') => {
       response.writeHead(code, {
         'Content-Type': mime + '; charset=utf-8',
         'Cache-Control': 'no-store',
@@ -24,7 +30,7 @@ export async function openPanel(run) {
       response.end(body)
     }
     const { headers, url, method } = request
-    if (headers.host !== host || (headers.origin && headers.origin !== origin)) return reply(403)
+    if (!url || headers.host !== host || (headers.origin && headers.origin !== origin)) return reply(403)
     const file = files.get(url)
     if (file && method === 'GET') return reply(200, file.content, file.mime)
     if (headers.authorization !== 'Bearer ' + token) return reply(403)
@@ -49,7 +55,9 @@ export async function openPanel(run) {
   })
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
-  const host = '127.0.0.1:' + server.address().port
+  const address = server.address()
+  if (!address || typeof address === 'string') throw new Error('Missing panel address')
+  const host = '127.0.0.1:' + address.port
   const origin = 'http://' + host
   const expiry = setInterval(() => {
     if (!run.state.started && Date.now() - lastSeen > 120000 ||

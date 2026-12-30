@@ -1,26 +1,31 @@
-import { execFileSync, spawn } from 'node:child_process'
+import { execFileSync, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { createInterface } from 'node:readline'
-import { piCommand, taskkill } from './platform.mjs'
-import { protocol } from './protocol.mjs'
+import { piCommand, taskkill } from './platform.ts'
+import { protocol } from './protocol.ts'
 
-export function createRun(args) {
+import type { PiRequest, Reply } from './records.ts'
+
+export function createRun(args: string) {
   const rpc = protocol(args, send, close)
   const { state } = rpc
-  let child
+  let child: ChildProcessWithoutNullStreams
   let stopped = false
-  let shutdown
-  let force
+  let shutdown: NodeJS.Timeout | undefined
+  let force: NodeJS.Timeout | undefined
 
-  function send(record) {
+  function send(record: PiRequest) {
     child.stdin.write(JSON.stringify(record) + '\n')
   }
 
-  function signalGroup(signal) {
+  function signalGroup(signal: NodeJS.Signals | 0) {
+    if (!child.pid) return false
     try {
       process.kill(-child.pid, signal)
       return true
     } catch (e) {
-      if (e.code !== 'ESRCH') rpc.error(e.message)
+      if (!(e instanceof Error && 'code' in e && e.code === 'ESRCH')) {
+        rpc.error(e instanceof Error ? e.message : String(e))
+      }
       return false
     }
   }
@@ -30,11 +35,11 @@ export function createRun(args) {
     state.status = 'Stopping'
     state.dialog = null
     if (process.platform === 'win32') {
-      if (child.exitCode === null && !child.signalCode) {
+      if (child.pid && child.exitCode === null && !child.signalCode) {
         try {
           execFileSync(...taskkill(child.pid))
         } catch (error) {
-          rpc.error(error.message)
+          rpc.error(error instanceof Error ? error.message : String(error))
           child.kill()
         }
       }
@@ -80,7 +85,7 @@ export function createRun(args) {
       try {
         rpc.receive(JSON.parse(line))
       } catch (e) {
-        rpc.error('Invalid pi RPC output. ' + e.message)
+        rpc.error('Invalid pi RPC output. ' + (e instanceof Error ? e.message : String(e)))
         terminate()
       }
     })
@@ -96,5 +101,9 @@ export function createRun(args) {
     child.once('spawn', () => send({ id: 'commands', type: 'get_commands' }))
   }
 
-  return { state, start, stop, answer: reply => state.status === 'Running' && !shutdown && rpc.answer(reply) }
+  function answer(reply: Reply) {
+    return state.status === 'Running' && !shutdown && rpc.answer(reply)
+  }
+
+  return { state, start, stop, answer }
 }

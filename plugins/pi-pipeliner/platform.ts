@@ -1,10 +1,12 @@
 import { win32 } from 'node:path'
 
-function systemTool(name) {
+import type { ExecFileOptions, ExecFileSyncOptions, SpawnOptionsWithoutStdio } from 'node:child_process'
+
+function systemTool(name: string) {
   return win32.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', name)
 }
 
-export function panelCommand(link, platform = process.platform) {
+export function panelCommand(link: string, platform = process.platform): [string, string[], ExecFileOptions?] {
   if (platform === 'darwin') return ['/usr/bin/open', [link]]
   if (platform === 'win32') {
     return [
@@ -16,7 +18,7 @@ export function panelCommand(link, platform = process.platform) {
   return ['xdg-open', [link]]
 }
 
-export function piCommand(platform = process.platform) {
+export function piCommand(platform = process.platform): [string, string[], SpawnOptionsWithoutStdio] {
   if (platform !== 'win32') return ['pi', ['--mode', 'rpc'], { detached: true }]
   return [
     systemTool('cmd.exe'), ['/d', '/s', '/c', 'pi --mode rpc'],
@@ -24,7 +26,7 @@ export function piCommand(platform = process.platform) {
   ]
 }
 
-export function taskkill(pid) {
+export function taskkill(pid: number): [string, string[], ExecFileSyncOptions] {
   return [systemTool('taskkill.exe'), ['/PID', String(pid), '/T', '/F'], {
     windowsHide: true, timeout: 5000, stdio: 'pipe'
   }]

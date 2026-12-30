@@ -1,5 +1,5 @@
-import test from 'node:test'
-import { panelCommand, piCommand, taskkill } from '../plugins/pi-pipeliner/platform.mjs'
+import test, { type TestContext } from 'node:test'
+import { Script } from 'node:vm'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { fork, spawnSync } from 'node:child_process'
@@ -9,11 +9,14 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
 
+import { panelCommand, piCommand, taskkill } from '../plugins/pi-pipeliner/platform.ts'
+import type { PanelReady, PanelState } from '../plugins/pi-pipeliner/records.ts'
+
 const plugin = new URL('../plugins/pi-pipeliner/', import.meta.url)
 const windows = process.platform === 'win32'
-const hook = JSON.parse(readFileSync(new URL('hooks/hooks.json', plugin))).hooks.UserPromptSubmit[0].hooks[0]
+const hook: { command: string; commandWindows: string } = JSON.parse(readFileSync(new URL('hooks/hooks.json', plugin), 'utf8')).hooks.UserPromptSubmit[0].hooks[0]
 
-function submit(prompt, fields = {}) {
+function submit(prompt: string, fields = {}) {
   const result = spawnSync(windows ? hook.commandWindows : hook.command, {
     shell: true, env: { ...process.env, PLUGIN_ROOT: fileURLToPath(plugin) },
     input: JSON.stringify({ prompt, ...fields }), encoding: 'utf8'
@@ -31,16 +34,16 @@ test('intercepts only pipe commands in the main chat', () => {
   assert.equal(JSON.parse(submit('pipe test')).continue, false)
 })
 
-async function panel(t, mode, args = 'example') {
+async function panel(t: TestContext, mode: string, args = 'example') {
   const dir = mkdtempSync(join(tmpdir(), 'pi-panel-'))
   const pidFile = join(dir, 'child')
-  const fake = fileURLToPath(new URL('pi.mjs', import.meta.url))
+  const fake = fileURLToPath(new URL('pi.ts', import.meta.url))
   if (windows && mode !== 'no-pi') {
     writeFileSync(join(dir, 'pi.cmd'), '@echo off\r\n"%NODE%" "%FAKE%" %*\r\n')
   } else if (mode !== 'no-pi') {
     writeFileSync(join(dir, 'pi'), '#!/bin/sh\nexec "$NODE" "$FAKE" "$@"\n', { mode: 0o700 })
   }
-  const worker = fork(new URL('worker.mjs', plugin), [], {
+  const worker = fork(new URL('worker.ts', plugin), [], {
     env: {
       SystemRoot: process.env.SystemRoot, PATHEXT: '.EXE;.CMD', PATH: dir,
       NODE: process.execPath, FAKE: fake, TEST_MODE: mode, TEST_PID: pidFile
@@ -52,17 +55,17 @@ async function panel(t, mode, args = 'example') {
   })
   const ready = once(worker, 'message', { signal: AbortSignal.timeout(3000) })
   worker.send(args)
-  const [message] = await ready
-  assert.equal(message.error, undefined)
+  const message: PanelReady = (await ready)[0]
+  if ('error' in message) assert.fail(message.error)
   worker.disconnect()
   const url = new URL(message.url)
   const headers = { Authorization: 'Bearer ' + url.hash.slice(1) }
-  const call = (path, body) => fetch(url.origin + '/' + path, {
+  const call = (path: string, body?: object) => fetch(url.origin + '/' + path, {
     headers, method: path === 'state' ? 'GET' : 'POST', body: JSON.stringify(body)
   })
-  async function wait(predicate) {
+  async function wait(predicate: (state: PanelState) => unknown) {
     for (let n = 0; n < 500; n++) {
-      const state = await (await call('state')).json()
+      const state: PanelState = await (await call('state')).json()
       if (predicate(state)) return state
       await delay(20)
     }
@@ -70,6 +73,17 @@ async function panel(t, mode, args = 'example') {
   }
   return { url, headers, call, wait, pidFile }
 }
+
+test('serves the TypeScript panel as browser JavaScript', async t => {
+  const { url } = await panel(t, 'empty')
+  const page = await (await fetch(url)).text()
+  assert.match(page, /src="\/panel\.js"/)
+  const script = await fetch(url.origin + '/panel.js')
+  assert.match(script.headers.get('content-type') ?? '', /^text\/javascript/)
+  const source = await script.text()
+  assert.match(source, /connect\(\)/)
+  assert.doesNotThrow(() => new Script(source))
+})
 
 test('requires a run-specific token and rejects other origins', async t => {
   const { url, headers, call } = await panel(t, 'empty')
@@ -108,13 +122,13 @@ test('handles all dialogs, rejects stale or invalid replies', async t => {
     assert.equal((await call('answer', reply)).status, 409)
   }
   const result = await wait(s => s.ended)
-  assert.deepEqual(JSON.parse(result.messages[0]), replies.map(r => ({ ...r, type: 'extension_ui_response' })))
+  assert.deepEqual(JSON.parse(result.messages[0] ?? ''), replies.map(r => ({ ...r, type: 'extension_ui_response' })))
 })
 
 for (const [mode, pattern] of [
   ['no-pi', windows ? /pi stopped/ : /Could not start pi/], ['missing', /no \/pipe/], ['early', /exit code 7/],
   ['bad', /Invalid pi RPC/], ['failure', /Parse failed/], ['rpc-error', /rejected/]
-]) {
+] as const) {
   test('reports ' + mode, async t => {
     const { call, wait } = await panel(t, mode)
     await call('start')
@@ -177,15 +191,15 @@ test('opens the same thread link on each desktop', () => {
   assert.deepEqual(panelCommand(link, 'linux'), ['xdg-open', [link]])
   const [file, args, options] = panelCommand(link, 'win32')
   assert.match(file, /powershell\.exe$/i)
-  assert.match(args.at(-1), /Start-Process .*\$env:CODEX_PI_LINK/)
-  assert.equal(options.env.CODEX_PI_LINK, link)
+  assert.match(args.at(-1) ?? '', /Start-Process .*\$env:CODEX_PI_LINK/)
+  assert.equal(options?.env?.CODEX_PI_LINK, link)
 })
 
 test('Windows uses a fixed pi command and targets one process tree', () => {
   const [file, args, options] = piCommand('win32')
   assert.match(file, /cmd\.exe$/i)
   assert.deepEqual(args, ['/d', '/s', '/c', 'pi --mode rpc'])
-  assert.equal(options.env.NoDefaultCurrentDirectoryInExePath, '1')
+  assert.equal(options.env?.NoDefaultCurrentDirectoryInExePath, '1')
   const [kill, params] = taskkill(123)
   assert.match(kill, /taskkill\.exe$/i)
   assert.deepEqual(params, ['/PID', '123', '/T', '/F'])
