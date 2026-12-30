@@ -13,6 +13,10 @@ codex plugin add pi-pipeliner@codex-pi-pipeliner
 
 In Codex CLI, open `/hooks` and trust the plugin’s `UserPromptSubmit` hook. Until you do, Codex can send your command to the model.
 
+Or in Codex desktop, open **Settings → Hooks** and approve the plugin’s `UserPromptSubmit` hook.
+
+If the plugin is already installed, this is the only step left. [Hook approval is mandatory.](https://learn.chatgpt.com/docs/hooks)
+
 ## Use
 
 Open a local Codex chat in a project you trust in pi. Type `pipe` without a slash.
