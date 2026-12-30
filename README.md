@@ -1,34 +1,46 @@
 # Codex Pi Pipeliner
 
-Run [pi pipelines](https://github.com/matrixlord/pi-pipeliner) beside a local Codex chat on macOS.
+A Codex desktop plugin that runs [Pipeliner](https://github.com/matrixlord/pi-pipeliner) pipelines. Pipeliner is the [pi](https://pi.dev) extension that runs multi-step LLM workflows. Type `pipe` in Codex and watch the running steps and their elapsed time beside your chat.
+
+To write pipelines, see the [Pipeliner documentation](https://github.com/matrixlord/pi-pipeliner#readme).
 
 ## Install
 
-Enable the built-in browser in Codex desktop. Put Node.js and [pi](https://pi.dev) on PATH. Install pi-pipeliner in pi and trust the project in pi.
+Install [pi](https://pi.dev) and [Pipeliner](https://github.com/matrixlord/pi-pipeliner) first. Make sure Codex can find `node` and `pi` on PATH. Enable the built-in browser in Codex desktop. On Linux, install `xdg-open`.
 
-```sh
+```bash
 codex plugin marketplace add https://github.com/matrixlord/codex-pi-pipeliner.git
 codex plugin add pi-pipeliner@codex-pi-pipeliner
 ```
 
-Open `/hooks` in Codex CLI. Review and trust the plugin’s `UserPromptSubmit` hook. Until trusted, Codex skips the hook and can send your command to the model.
+Open `/hooks` in Codex CLI. Review and trust the plugin’s `UserPromptSubmit` hook. Repeat after updates if Codex requests review. Until trusted, Codex skips the hook and can send your command to the model.
 
-## Run
-
-In a new desktop chat in the project containing `.pi/pipelines/`, type:
+## Use
 
 ```text
 pipe [--debug] <pipeline-name> [your text]
 ```
 
-For example, `pipe devback Fix login`. Start with lowercase `pipe` and no slash. The trusted hook stops the Codex turn before the model runs. Pipeline steps use your local pi settings and may consume model tokens.
+Start a local desktop chat in the project folder that holds your `.pi/pipelines/`. Trust the project in pi. Type `pipe` without a slash, for example `pipe devback Fix login`.
 
-The first panel connection starts pi in the project directory. Follow steps, answer questions, or press **Stop** while you keep chatting. The report stays in the panel. Codex does not receive it automatically.
+The pipeline runs in the background, so you can keep talking to Codex. Answer questions in the panel. Press **Stop** to cancel that run. Closing the panel leaves the pipeline running.
 
-Closing the panel leaves the run active. Keep its localhost URL private. Anyone with local access and the URL can view and control that run. Completed runs expire after about an hour of inactivity.
+When the pipeline ends, the panel shows Pipeliner’s report. The plugin keeps the report out of the conversation. Pipeline steps can use tokens through pi.
 
-## Test
+## How it works
 
-```sh
+The trusted hook stops the turn before Codex calls the model and opens a panel in the chat’s built-in browser. The panel uses the desktop app’s `browserUrl` deep-link parameter, which is undocumented. Keep the localhost URL private. It grants control of that run.
+
+When the panel connects, the plugin starts your own `pi` in [RPC mode](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/rpc.md) with your settings, extensions and models. It checks for Pipeliner’s `/pipe` command before sending it your arguments.
+
+The panel shows pi’s progress, warnings, errors and report. It also reports if pi fails to start, the extension is missing or pi exits early. The local server expires after about an hour of inactivity following completion.
+
+## Development
+
+```bash
 node --test tests/pipeline.test.mjs
 ```
+
+The version lives in [plugin.json](plugins/pi-pipeliner/plugin.json). Git tags use the same version with a `v` prefix.
+
+Tested the panel on macOS with pi 1.12.0 and installation with Codex CLI 0.180.0-alpha.5.1. Automated tests passed on macOS and Linux. The desktop panel remains untested on Windows and Linux.

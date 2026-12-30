@@ -1,15 +1,16 @@
 import { fork, execFile } from 'node:child_process'
 import { promisify } from 'node:util'
+import { panelCommand } from '../platform.mjs'
 
 async function launch(event, args) {
   const thread = event.session_id
   if (!/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(thread)) {
     throw new Error('Missing Codex thread ID')
   }
-  if (process.platform !== 'darwin') throw new Error('Requires Codex desktop on macOS')
   const worker = fork(new URL('../worker.mjs', import.meta.url), [], {
     cwd: event.cwd,
     detached: true,
+    windowsHide: true,
     stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
     execArgv: []
   })
@@ -30,7 +31,8 @@ async function launch(event, args) {
     })
     const link = new URL('codex://threads/' + thread)
     link.searchParams.set('browserUrl', url)
-    await promisify(execFile)('/usr/bin/open', [link.href], { timeout: 5000 })
+    const [file, params, options] = panelCommand(link.href)
+    await promisify(execFile)(file, params, { ...options, timeout: 5000 })
     if (worker.connected) worker.disconnect()
     worker.unref()
   } catch (error) {

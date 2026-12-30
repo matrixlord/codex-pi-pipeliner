@@ -1,0 +1,14 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "pi-pipeliner",
+  "version": "0.2.0",
+  "description": "Run Pipeliner pipelines in pi from Codex desktop and watch them live.",
+  "author": { "name": "Thanos Nokas" },
+  "repository": "https://github.com/matrixlord/codex-pi-pipeliner",
+  "license": "MIT",
+  "extensions": {
+    "com.openai": {
+      "hooks": "./hooks/hooks.json"
+    }
+  }
+}

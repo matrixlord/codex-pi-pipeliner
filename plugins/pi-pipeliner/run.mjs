@@ -1,5 +1,6 @@
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
+import { piCommand, taskkill } from './platform.mjs'
 import { protocol } from './protocol.mjs'
 
 export function createRun(args) {
@@ -25,9 +26,22 @@ export function createRun(args) {
   }
 
   function terminate() {
-    if (force || state.ended) return
+    if (state.status === 'Stopping' || state.ended) return
     state.status = 'Stopping'
     state.dialog = null
+    if (process.platform === 'win32') {
+      if (child.exitCode === null && !child.signalCode) {
+        try {
+          execFileSync(...taskkill(child.pid))
+        } catch (error) {
+          rpc.error(error.message)
+          child.kill()
+        }
+      }
+      child.stdout.destroy()
+      child.stderr.destroy()
+      return
+    }
     signalGroup('SIGTERM')
     force = setTimeout(() => {
       signalGroup('SIGKILL')
@@ -44,7 +58,7 @@ export function createRun(args) {
   }
 
   function stop() {
-    if (state.ended || stopped || shutdown || force) return false
+    if (state.ended || shutdown || state.status === 'Stopping') return false
     stopped = true
     if (child?.pid) terminate()
     else rpc.finish(true)
@@ -55,14 +69,14 @@ export function createRun(args) {
     if (child || state.ended) return
     state.started = Date.now()
     state.status = 'Running'
-    child = spawn('pi', ['--mode', 'rpc'], { detached: true })
+    child = spawn(...piCommand())
     child.once('error', e => rpc.error('Could not start pi. ' + e.message))
     child.stdin.on('error', () => {})
     child.stderr.setEncoding('utf8').on('data', text => {
       if (!stopped) rpc.keep(text)
     })
     createInterface({ input: child.stdout, crlfDelay: Infinity }).on('line', line => {
-      if (force || shutdown) return
+      if (state.status === 'Stopping' || shutdown) return
       try {
         rpc.receive(JSON.parse(line))
       } catch (e) {
@@ -74,7 +88,7 @@ export function createRun(args) {
       clearTimeout(shutdown)
       if (state.ended || (force && signalGroup(0))) return
       clearTimeout(force)
-      if (child.pid && !stopped && !force && (!shutdown || code !== 0)) {
+      if (child.pid && state.status !== 'Stopping' && (!shutdown || code !== 0)) {
         rpc.error('pi stopped (' + (signal ?? 'exit code ' + code) + ')')
       }
       rpc.finish(stopped)
@@ -82,5 +96,5 @@ export function createRun(args) {
     child.once('spawn', () => send({ id: 'commands', type: 'get_commands' }))
   }
 
-  return { state, start, stop, answer: reply => !force && !shutdown && rpc.answer(reply) }
+  return { state, start, stop, answer: reply => state.status === 'Running' && !shutdown && rpc.answer(reply) }
 }

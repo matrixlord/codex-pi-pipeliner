@@ -1,4 +1,5 @@
 import test from 'node:test'
+import { panelCommand, piCommand, taskkill } from '../plugins/pi-pipeliner/platform.mjs'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { fork, spawnSync } from 'node:child_process'
@@ -9,9 +10,12 @@ import { fileURLToPath } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
 
 const plugin = new URL('../plugins/pi-pipeliner/', import.meta.url)
+const windows = process.platform === 'win32'
+const hook = JSON.parse(readFileSync(new URL('hooks/hooks.json', plugin))).hooks.UserPromptSubmit[0].hooks[0]
 
 function submit(prompt, fields = {}) {
-  const result = spawnSync(process.execPath, [fileURLToPath(new URL('hooks/submit.mjs', plugin))], {
+  const result = spawnSync(windows ? hook.commandWindows : hook.command, {
+    shell: true, env: { ...process.env, PLUGIN_ROOT: fileURLToPath(plugin) },
     input: JSON.stringify({ prompt, ...fields }), encoding: 'utf8'
   })
   assert.equal(result.status, 0, result.stderr)
@@ -31,11 +35,16 @@ async function panel(t, mode, args = 'example') {
   const dir = mkdtempSync(join(tmpdir(), 'pi-panel-'))
   const pidFile = join(dir, 'child')
   const fake = fileURLToPath(new URL('pi.mjs', import.meta.url))
-  if (mode !== 'no-pi') {
+  if (windows && mode !== 'no-pi') {
+    writeFileSync(join(dir, 'pi.cmd'), '@echo off\r\n"%NODE%" "%FAKE%" %*\r\n')
+  } else if (mode !== 'no-pi') {
     writeFileSync(join(dir, 'pi'), '#!/bin/sh\nexec "$NODE" "$FAKE" "$@"\n', { mode: 0o700 })
   }
   const worker = fork(new URL('worker.mjs', plugin), [], {
-    env: { PATH: dir, NODE: process.execPath, FAKE: fake, TEST_MODE: mode, TEST_PID: pidFile }
+    env: {
+      SystemRoot: process.env.SystemRoot, PATHEXT: '.EXE;.CMD', PATH: dir,
+      NODE: process.execPath, FAKE: fake, TEST_MODE: mode, TEST_PID: pidFile
+    }
   })
   t.after(() => {
     worker.kill()
@@ -103,7 +112,7 @@ test('handles all dialogs, rejects stale or invalid replies', async t => {
 })
 
 for (const [mode, pattern] of [
-  ['no-pi', /Could not start pi/], ['missing', /no \/pipe/], ['early', /exit code 7/],
+  ['no-pi', windows ? /pi stopped/ : /Could not start pi/], ['missing', /no \/pipe/], ['early', /exit code 7/],
   ['bad', /Invalid pi RPC/], ['failure', /Parse failed/], ['rpc-error', /rejected/]
 ]) {
   test('reports ' + mode, async t => {
@@ -160,4 +169,24 @@ test('keeps the report if pi hangs after acknowledging the command', async t => 
   const result = await wait(s => s.ended)
   assert.equal(result.status, 'Completed')
   assert.deepEqual(result.messages, ['Report'])
+})
+
+test('opens the same thread link on each desktop', () => {
+  const link = 'codex://threads/123?browserUrl=http%3A%2F%2F127.0.0.1%3A1234%2F%23test'
+  assert.deepEqual(panelCommand(link, 'darwin'), ['/usr/bin/open', [link]])
+  assert.deepEqual(panelCommand(link, 'linux'), ['xdg-open', [link]])
+  const [file, args, options] = panelCommand(link, 'win32')
+  assert.match(file, /powershell\.exe$/i)
+  assert.match(args.at(-1), /Start-Process .*\$env:CODEX_PI_LINK/)
+  assert.equal(options.env.CODEX_PI_LINK, link)
+})
+
+test('Windows uses a fixed pi command and targets one process tree', () => {
+  const [file, args, options] = piCommand('win32')
+  assert.match(file, /cmd\.exe$/i)
+  assert.deepEqual(args, ['/d', '/s', '/c', 'pi --mode rpc'])
+  assert.equal(options.env.NoDefaultCurrentDirectoryInExePath, '1')
+  const [kill, params] = taskkill(123)
+  assert.match(kill, /taskkill\.exe$/i)
+  assert.deepEqual(params, ['/PID', '123', '/T', '/F'])
 })
