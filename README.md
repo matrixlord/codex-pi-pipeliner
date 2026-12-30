@@ -11,11 +11,21 @@ codex plugin marketplace add https://github.com/matrixlord/codex-pi-pipeliner.gi
 codex plugin add pi-pipeliner@codex-pi-pipeliner
 ```
 
-In Codex CLI, open `/hooks` and trust the plugin’s `UserPromptSubmit` hook. Until you do, Codex can send your command to the model.
+Before using `pipe`, approve the hook in **either** Codex CLI **or** Codex desktop. Until then, Codex may send your `pipe` command to the model as a regular prompt.
 
-Or in Codex desktop, open **Settings → Hooks** and approve the plugin’s `UserPromptSubmit` hook.
+### Codex CLI
 
-If the plugin is already installed, this is the only step left. [Hook approval is mandatory.](https://learn.chatgpt.com/docs/hooks)
+1. Run `codex` in a terminal.
+2. At the Codex prompt, type `/hooks` and press **Enter**.
+3. Select **UserPromptSubmit** and press **Enter**.
+4. Highlight the hook whose **Source** shows `pi-pipeliner@codex-pi-pipeliner`. Review the command and press `t` to trust it.
+
+### Or use Codex desktop
+
+1. Open **Settings → Hooks**.
+2. Under **From Plugins**, select **pi-pipeliner**.
+3. Under **UserPromptSubmit**, find **Hook 1**. If **Trust** appears, review the hook and click **Trust**.
+4. Make sure the **Hook 1** switch is on (blue). If it’s already blue, you’re done.
 
 ## Use
 
