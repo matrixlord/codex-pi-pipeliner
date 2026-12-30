@@ -31,7 +31,8 @@ export type PiRecord =
 
 export type PanelState = {
   name: string
-  status: 'Waiting' | 'Running' | 'Finishing' | 'Stopping' | 'Stopped' | 'Failed' | 'Completed'
+  status: 'Waiting' | 'Awaiting approval' | 'Running' | 'Finishing' | 'Stopping' | 'Stopped' | 'Failed' | 'Completed'
+  project?: string
   messages: string[]
   info: string
   widgets: Record<string, string[]>

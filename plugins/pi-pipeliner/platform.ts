@@ -18,10 +18,12 @@ export function panelCommand(link: string, platform = process.platform): [string
   return ['xdg-open', [link]]
 }
 
-export function piCommand(platform = process.platform): [string, string[], SpawnOptionsWithoutStdio] {
-  if (platform !== 'win32') return ['pi', ['--mode', 'rpc'], { detached: true }]
+export function piCommand(platform = process.platform, approve = false): [string, string[], SpawnOptionsWithoutStdio] {
+  const args = ['--mode', 'rpc']
+  if (approve) args.push('--approve')
+  if (platform !== 'win32') return ['pi', args, { detached: true }]
   return [
-    systemTool('cmd.exe'), ['/d', '/s', '/c', 'pi --mode rpc'],
+    systemTool('cmd.exe'), ['/d', '/s', '/c', 'pi ' + args.join(' ')],
     { windowsHide: true, env: { ...process.env, NoDefaultCurrentDirectoryInExePath: '1' } }
   ]
 }

@@ -19,6 +19,13 @@
       <button id="stop" hidden>Stop</button>
     </div>
     <p id="issue" role="alert" hidden></p>
+    <form id="approval" hidden>
+      <strong>Trust this project for one run?</strong>
+      <pre id="project"></pre>
+      <p>pi can load project settings, install packages and run project code. This choice won’t be saved.</p>
+      <button type="button" id="trust">Trust and run</button>
+      <button type="button" id="cancel">Cancel</button>
+    </form>
     <form id="question" hidden></form>
     <pre id="widgets" hidden></pre>
     <pre id="steps" hidden></pre>

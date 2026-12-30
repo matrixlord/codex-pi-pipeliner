@@ -17,7 +17,7 @@ codex plugin marketplace add https://github.com/matrixlord/codex-pi-pipeliner.gi
 codex plugin add pi-pipeliner@codex-pi-pipeliner
 ```
 
-Before using `pipe`, approve the hook in **either** Codex CLI **or** Codex desktop. Until then, Codex may send your `pipe` command to the model as a regular prompt. Review the hook again if Codex asks after an update.
+**Trust the hook after installation and after every plugin update.** Use either Codex CLI or Codex desktop. Until you do, Codex may send `pipe` commands to the model as regular prompts.
 
 ### Codex CLI
 
@@ -31,7 +31,7 @@ Before using `pipe`, approve the hook in **either** Codex CLI **or** Codex deskt
 1. Open **Settings → Hooks**.
 2. Under **From Plugins**, select **pi-pipeliner**.
 3. Under **UserPromptSubmit**, find **Hook 1**. If **Trust** appears, review the hook and click **Trust**.
-4. Make sure the **Hook 1** switch is on (blue). If it’s already blue, you’re done.
+4. Make sure **Hook 1** is enabled. A blue switch alone doesn’t confirm trust.
 
 ## Use
 
@@ -43,7 +43,7 @@ pipe [--debug] <pipeline-name> [your text]
 
 `pipe feature Add a dark mode switch` runs `.pi/pipelines/feature.json` from [Pipeliner’s quick start](https://github.com/matrixlord/pi-pipeliner#quick-start).
 
-If Pipeliner reports that the project is untrusted, open pi in that folder, run `/trust` and restart pi.
+If pi doesn’t trust the project, check the folder shown in the panel. **Trust and run** lets pi load project settings, install packages and run project code for this run only. **Cancel** stops the run. To save your choice, open pi in that folder and run `/trust`.
 
 The pipeline runs in the background, so you can keep talking to Codex. Answer questions and read the final report in the panel. Press **Stop** to cancel. Closing the panel leaves the pipeline running.
 

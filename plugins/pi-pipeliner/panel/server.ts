@@ -36,7 +36,9 @@ export async function openPanel(run: ReturnType<typeof createRun>) {
     if (headers.authorization !== 'Bearer ' + token) return reply(403)
     try {
       if (method === 'POST' && url === '/start') run.start()
-      else if (method === 'POST' && url === '/stop') {
+      else if (method === 'POST' && (url === '/trust' || url === '/cancel')) {
+        if (!run.decide(url === '/trust')) return reply(409)
+      } else if (method === 'POST' && url === '/stop') {
         if (!run.stop()) return reply(409)
       } else if (method === 'POST' && url === '/answer') {
         let body = ''
@@ -64,7 +66,7 @@ export async function openPanel(run: ReturnType<typeof createRun>) {
     server.close()
   }
   const expiry = setInterval(() => {
-    if (!run.state.started && Date.now() - lastSeen > 120000 ||
+    if ((!run.state.started || run.state.status === 'Awaiting approval') && Date.now() - lastSeen > 120000 ||
         run.state.ended && Date.now() - Math.max(lastSeen, run.state.ended) > 3600000) {
       close()
     }

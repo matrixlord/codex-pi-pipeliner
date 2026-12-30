@@ -2,7 +2,7 @@ import type { Answer, PanelState, PiDialog, PiRecord, PiRequest, Reply } from '.
 
 const dialogs = new Set(['confirm', 'select', 'input', 'editor'])
 
-export function protocol(args: string, send: (record: PiRequest) => void, close: () => void) {
+export function protocol(args: string, send: (record: PiRequest) => void, close: () => void, approve: boolean) {
   const name = args.replace(/^--debug\s+/, '').split(/\s/)[0] ?? ''
   const state: PanelState = {
     name, status: 'Waiting', messages: [], info: '', widgets: Object.create(null),
@@ -11,6 +11,11 @@ export function protocol(args: string, send: (record: PiRequest) => void, close:
   const questions: PiDialog[] = []
   let failed = false
   let prompted = false
+  let rejectedProject: string | undefined
+
+  function trustRejected(message: string) {
+    return message === `Pipelines run only in trusted projects. To trust ${process.cwd()}, start pi there, run /trust and restart pi.`
+  }
 
   function keep(message?: string) {
     for (const text of [state.info, message]) {
@@ -26,8 +31,13 @@ export function protocol(args: string, send: (record: PiRequest) => void, close:
 
   function finish(stopped: boolean) {
     keep()
-    state.ended = Date.now()
-    state.status = stopped ? 'Stopped' : failed ? 'Failed' : 'Completed'
+    if (rejectedProject && !stopped && !failed && state.status === 'Finishing') {
+      state.status = 'Awaiting approval'
+      state.project = rejectedProject
+    } else {
+      state.ended = Date.now()
+      state.status = stopped ? 'Stopped' : failed || rejectedProject ? 'Failed' : 'Completed'
+    }
     state.widgets = {}
     state.dialog = null
     questions.length = 0
@@ -74,8 +84,10 @@ export function protocol(args: string, send: (record: PiRequest) => void, close:
     if (record.type === 'extension_error') error(record.error)
     if (record.type !== 'extension_ui_request') return
     if (record.method === 'notify') {
-      if (record.notifyType === 'error') error(record.message)
-      else if (record.notifyType === 'warning') keep('Warning: ' + record.message)
+      if (record.notifyType === 'error') {
+        if (!approve && prompted && trustRejected(record.message)) rejectedProject = process.cwd()
+        else error(record.message)
+      } else if (record.notifyType === 'warning') keep('Warning: ' + record.message)
       else state.info = record.message
     } else if (record.method === 'setWidget') {
       if (record.widgetLines) state.widgets[record.widgetKey] = record.widgetLines

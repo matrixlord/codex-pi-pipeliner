@@ -3,7 +3,7 @@ import { Script } from 'node:vm'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { fork, spawnSync } from 'node:child_process'
-import { mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, writeFileSync, readFileSync, renameSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -48,7 +48,7 @@ test('a failed desktop launch keeps the private panel URL out of errors', { skip
   assert.doesNotMatch(output.systemMessage, /browserUrl|[a-f0-9]{64}/)
 })
 
-async function panel(t: TestContext, mode: string, args = 'example') {
+async function panel(t: TestContext, mode: string, args = 'example', cwd = process.cwd()) {
   const dir = mkdtempSync(join(tmpdir(), 'pi-panel-'))
   const pidFile = join(dir, 'child')
   const fake = fileURLToPath(new URL('pi.ts', import.meta.url))
@@ -58,6 +58,7 @@ async function panel(t: TestContext, mode: string, args = 'example') {
     writeFileSync(join(dir, 'pi'), '#!/bin/sh\nexec "$NODE" "$FAKE" "$@"\n', { mode: 0o700 })
   }
   const worker = fork(new URL('worker.ts', plugin), [], {
+    cwd,
     env: {
       SystemRoot: process.env.SystemRoot, PATHEXT: '.EXE;.CMD', PATH: dir,
       NODE: process.execPath, FAKE: fake, TEST_MODE: mode, TEST_PID: pidFile
@@ -143,6 +144,69 @@ test('preserves long reports and arguments, coalesces info and never restarts on
   assert.deepEqual(await (await call('start')).json(), result)
 })
 
+test('trust retries only the rejected run once, preserving its arguments and project', async t => {
+  const args = '--debug react "text"\nmore'
+  const { call, wait, url, headers } = await panel(t, 'trust', args)
+  assert.equal((await call('trust')).status, 409)
+  await call('start')
+  const pending = await wait(s => s.status === 'Awaiting approval')
+  assert.equal(pending.project, process.cwd())
+  assert.equal(pending.ended, null)
+  assert.deepEqual(await (await call('start')).json(), pending)
+  assert.equal((await fetch(url.origin + '/trust', { method: 'POST' })).status, 403)
+  assert.equal((await fetch(url.origin + '/trust', {
+    method: 'POST', headers: { ...headers, Origin: 'https://example.org' }
+  })).status, 403)
+  assert.equal((await call('answer', { id: 'trust', confirmed: true })).status, 409)
+  const replies = await Promise.all([call('trust'), call('trust')])
+  assert.deepEqual(replies.map(r => r.status).sort(), [200, 409])
+  assert.equal((await call('cancel')).status, 409)
+  const result = await wait(s => s.ended)
+  assert.equal(result.status, 'Completed')
+  assert.equal(result.project, undefined)
+  assert.deepEqual(result.messages, ['Warning: Keep', '/pipe ' + args])
+  assert.equal((await call('trust')).status, 409)
+})
+
+test('Cancel leaves the project unapproved even after reload', async t => {
+  const { call, wait } = await panel(t, 'trust')
+  await call('start')
+  await wait(s => s.status === 'Awaiting approval')
+  assert.equal((await call('cancel')).status, 200)
+  const result = await wait(s => s.ended)
+  assert.equal(result.status, 'Stopped')
+  assert.equal(result.project, undefined)
+  assert.equal((await call('trust')).status, 409)
+  assert.deepEqual(await (await call('start')).json(), result)
+})
+
+test('approval cannot follow a renamed project', { skip: windows }, async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'pi project-'))
+  t.after(() => {
+    rmSync(dir, { recursive: true, force: true })
+    rmSync(dir + '-moved', { recursive: true, force: true })
+  })
+  const { call, wait } = await panel(t, 'trust', 'example', dir)
+  await call('start')
+  await wait(s => s.status === 'Awaiting approval')
+  renameSync(dir, dir + '-moved')
+  await call('trust')
+  const result = await wait(s => s.ended)
+  assert.equal(result.status, 'Failed')
+  assert.match(result.messages.join(' '), /folder changed/)
+})
+
+test('a second trust rejection fails without another prompt', async t => {
+  const { call, wait } = await panel(t, 'denied')
+  await call('start')
+  await wait(s => s.status === 'Awaiting approval')
+  await call('trust')
+  const result = await wait(s => s.ended)
+  assert.equal(result.status, 'Failed')
+  assert.match(result.messages.join(' '), /trusted projects/)
+  assert.equal((await call('trust')).status, 409)
+})
+
 test('keeps Unicode line and paragraph separators inside a single pi report', async t => {
   const { call, wait } = await panel(t, 'unicode')
   await call('start')
@@ -179,7 +243,7 @@ test('handles all dialogs, rejects stale or invalid replies', async t => {
 
 for (const [mode, pattern] of [
   ['no-pi', windows ? /pi stopped/ : /Could not start pi/], ['missing', /no \/pipe/], ['early', /exit code 7/],
-  ['bad', /Invalid pi RPC/], ['failure', /Parse failed/], ['rpc-error', /rejected/]
+  ['wrong-project', /trusted projects/], ['bad', /Invalid pi RPC/], ['failure', /Parse failed/], ['rpc-error', /rejected/]
 ] as const) {
   test('reports ' + mode, async t => {
     const { call, wait } = await panel(t, mode)
@@ -264,6 +328,7 @@ test('Windows uses a fixed pi command and targets one process tree', () => {
   const [file, args, options] = piCommand('win32')
   assert.match(file, /cmd\.exe$/i)
   assert.deepEqual(args, ['/d', '/s', '/c', 'pi --mode rpc'])
+  assert.deepEqual(piCommand('win32', true)[1], ['/d', '/s', '/c', 'pi --mode rpc --approve'])
   assert.equal(options.env?.NoDefaultCurrentDirectoryInExePath, '1')
   const [kill, params] = taskkill(123)
   assert.match(kill, /taskkill\.exe$/i)

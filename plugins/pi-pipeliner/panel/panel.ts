@@ -9,6 +9,8 @@ function element(id: string) {
 const token = location.hash.slice(1)
 const form = element('question') as HTMLFormElement
 const stopButton = element('stop') as HTMLButtonElement
+const trustButton = element('trust') as HTMLButtonElement
+const cancelButton = element('cancel') as HTMLButtonElement
 let dialogId: string | undefined
 
 function show(id: string, text: string) {
@@ -25,7 +27,7 @@ function request(path: string, body?: object) {
   })
 }
 
-async function act(...[action, data]: ['stop'] | ['answer', Reply]) {
+async function act(...[action, data]: ['stop' | 'trust' | 'cancel'] | ['answer', Reply]) {
   try {
     const response = await request(action, data ?? {})
     if (!response.ok && response.status !== 409) throw new Error('Request failed (' + response.status + ')')
@@ -89,11 +91,22 @@ function render(state: PanelState) {
   element('status').dataset.state = state.status
   show('status', state.dialog ? 'Waiting for input' : state.status)
   stopButton.hidden = state.status !== 'Running'
+  element('approval').hidden = state.status !== 'Awaiting approval'
+  show('project', state.project ?? '')
   show('widgets', Object.values(state.widgets).flat().join('\n'))
   show('steps', state.info)
   show('report', state.messages.join('\n\n'))
   question(state.dialog)
 }
+
+async function decide(action: 'trust' | 'cancel') {
+  trustButton.disabled = cancelButton.disabled = true
+  await act(action)
+  trustButton.disabled = cancelButton.disabled = false
+}
+
+trustButton.onclick = () => decide('trust')
+cancelButton.onclick = () => decide('cancel')
 
 stopButton.onclick = async () => {
   stopButton.disabled = true

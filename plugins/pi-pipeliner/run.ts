@@ -1,11 +1,47 @@
 import { execFileSync, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
+import { realpathSync } from 'node:fs'
 import { piCommand, taskkill } from './platform.ts'
 import { protocol } from './protocol.ts'
 
 import type { PiRequest, Reply } from './records.ts'
 
+function sameProject(project: string) {
+  try {
+    return realpathSync.native('.') === project
+  } catch {
+    return false
+  }
+}
+
 export function createRun(args: string) {
-  const rpc = protocol(args, send, close)
+  let attempt = createAttempt(args, false)
+
+  function decide(approve: boolean) {
+    const { state } = attempt
+    if (state.status !== 'Awaiting approval' || !state.project) return false
+    if (approve && sameProject(state.project)) {
+      attempt = createAttempt(args, true)
+      attempt.start()
+    } else {
+      if (approve) state.messages.push('The project folder changed. Run the command again in the correct folder.')
+      state.status = approve ? 'Failed' : 'Stopped'
+      state.ended = Date.now()
+      delete state.project
+    }
+    return true
+  }
+
+  return {
+    get state() { return attempt.state },
+    start: () => attempt.start(),
+    stop: () => attempt.stop(),
+    answer: (reply: Reply) => attempt.answer(reply),
+    decide
+  }
+}
+
+function createAttempt(args: string, approve: boolean) {
+  const rpc = protocol(args, send, close, approve)
   const { state } = rpc
   let child: ChildProcessWithoutNullStreams
   let stopped = false
@@ -95,7 +131,7 @@ export function createRun(args: string) {
     if (child || state.ended) return
     state.started = Date.now()
     state.status = 'Running'
-    child = spawn(...piCommand())
+    child = spawn(...piCommand(process.platform, approve))
     child.once('error', e => rpc.error('Could not start pi. ' + e.message))
     child.stdin.on('error', lostConnection)
     child.stdout.on('error', lostConnection)

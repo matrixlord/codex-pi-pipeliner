@@ -11,7 +11,9 @@ const mode = process.env.TEST_MODE
 const replies: Reply[] = []
 const done = () => emit({ type: 'response', success: true, id: 'pipe' })
 
-if (process.argv.slice(2).join(' ') !== '--mode rpc') process.exit(2)
+const args = process.argv.slice(2).join(' ')
+const approved = args === '--mode rpc --approve'
+if (args !== '--mode rpc' && !(approved && (mode === 'trust' || mode === 'denied'))) process.exit(2)
 
 for await (const line of createInterface({ input: process.stdin })) {
   const request: PiRequest = JSON.parse(line)
@@ -25,7 +27,11 @@ for await (const line of createInterface({ input: process.stdin })) {
     emit({ type: 'response', id: request.id, success: true, data: { commands: [{ name: 'pipe', source }] } })
   } else if (request.type === 'prompt') {
     if (mode === 'missing') throw Error('Must not send a prompt')
-    if (mode === 'unicode') {
+    if ((mode === 'trust' && !approved) || mode === 'denied' || mode === 'wrong-project') {
+      const project = mode === 'wrong-project' ? process.cwd() + '-other' : process.cwd()
+      notify(`Pipelines run only in trusted projects. To trust ${project}, start pi there, run /trust and restart pi.`, 'error')
+      done()
+    } else if (mode === 'unicode') {
       notify('alpha\u2028beta\u2029gamma')
       done()
     } else if (mode === 'disconnect') {
