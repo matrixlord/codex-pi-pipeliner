@@ -38,4 +38,4 @@ npm ci
 npm test
 ```
 
-The panel uses the undocumented `browserUrl` parameter. Desktop testing covered macOS only, with pi 1.12.0. Installation was tested with Codex CLI 0.180.0-alpha.5.1.
+The panel uses the undocumented `browserUrl` parameter.
