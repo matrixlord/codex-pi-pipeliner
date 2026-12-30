@@ -17,19 +17,18 @@ function show(id: string, text: string) {
   if (node.textContent !== text) node.textContent = text
 }
 
-async function request(path: string, body?: object): Promise<PanelState> {
-  const response = await fetch('/' + path, {
+function request(path: string, body?: object) {
+  return fetch('/' + path, {
     method: body ? 'POST' : 'GET',
     headers: { Authorization: 'Bearer ' + token },
     body: JSON.stringify(body)
   })
-  if (!response.ok) throw new Error('Request failed (' + response.status + ')')
-  return response.json()
 }
 
 async function act(...[action, data]: ['stop'] | ['answer', Reply]) {
   try {
-    await request(action, data ?? {})
+    const response = await request(action, data ?? {})
+    if (!response.ok && response.status !== 409) throw new Error('Request failed (' + response.status + ')')
     show('issue', '')
   } catch (error) {
     show('issue', error instanceof Error ? error.message : String(error))
@@ -89,22 +88,31 @@ function render(state: PanelState) {
   document.title = state.name + ' · ' + state.status
   element('status').dataset.state = state.status
   show('status', state.dialog ? 'Waiting for input' : state.status)
-  stopButton.hidden = !!state.ended
-  stopButton.disabled = state.status === 'Stopping'
+  stopButton.hidden = state.status !== 'Running'
   show('widgets', Object.values(state.widgets).flat().join('\n'))
   show('steps', state.info)
   show('report', state.messages.join('\n\n'))
   question(state.dialog)
 }
 
-stopButton.onclick = () => act('stop')
+stopButton.onclick = async () => {
+  stopButton.disabled = true
+  await act('stop')
+  stopButton.disabled = false
+}
 
 async function connect() {
   let started = false
   let offline = false
   for (;;) {
     try {
-      const state = started ? await request('state') : await request('start', {})
+      const response = started ? await request('state') : await request('start', {})
+      if (response.status === 403) {
+        show('issue', 'Invalid panel link. Open the original link for this run.')
+        return
+      }
+      if (!response.ok) throw new Error('Request failed (' + response.status + ')')
+      const state: PanelState = await response.json()
       started = true
       if (offline) show('issue', '')
       offline = false

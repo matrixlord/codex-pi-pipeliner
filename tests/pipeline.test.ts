@@ -16,9 +16,9 @@ const plugin = new URL('../plugins/pi-pipeliner/', import.meta.url)
 const windows = process.platform === 'win32'
 const hook: { command: string; commandWindows: string } = JSON.parse(readFileSync(new URL('hooks/hooks.json', plugin), 'utf8')).hooks.UserPromptSubmit[0].hooks[0]
 
-function submit(prompt: string, fields = {}) {
+function submit(prompt: string, fields = {}, env = process.env) {
   const result = spawnSync(windows ? hook.commandWindows : hook.command, {
-    shell: true, env: { ...process.env, PLUGIN_ROOT: fileURLToPath(plugin) },
+    shell: true, env: { ...env, PLUGIN_ROOT: fileURLToPath(plugin) },
     input: JSON.stringify({ prompt, ...fields }), encoding: 'utf8'
   })
   assert.equal(result.status, 0, result.stderr)
@@ -30,8 +30,22 @@ test('intercepts only pipe commands in the main chat', () => {
     assert.equal(submit(text), '')
   }
   assert.equal(submit('pipe a', { agent_id: 'sub' }), '')
-  assert.equal(JSON.parse(submit('pipe')).continue, false)
+  const usage = JSON.parse(submit('pipe'))
+  assert.equal(usage.continue, false)
+  assert.match(usage.systemMessage, /Usage: pipe .*<pipeline>/)
   assert.equal(JSON.parse(submit('pipe test')).continue, false)
+})
+
+test('a failed desktop launch keeps the private panel URL out of errors', { skip: process.platform !== 'linux' }, t => {
+  const dir = mkdtempSync(join(tmpdir(), 'pi-open-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  writeFileSync(join(dir, 'xdg-open'), '#!/bin/sh\nexit 1\n', { mode: 0o700 })
+  const output = JSON.parse(submit('pipe example', {
+    cwd: dir, session_id: '00000000-0000-0000-0000-000000000001'
+  }, { ...process.env, PATH: dir + ':' + process.env.PATH }))
+  assert.equal(output.continue, false)
+  assert.match(output.systemMessage, /xdg-open/)
+  assert.doesNotMatch(output.systemMessage, /browserUrl|[a-f0-9]{64}/)
 })
 
 async function panel(t: TestContext, mode: string, args = 'example') {
@@ -71,7 +85,7 @@ async function panel(t: TestContext, mode: string, args = 'example') {
     }
     assert.fail('Timed out waiting for ' + mode)
   }
-  return { url, headers, call, wait, pidFile }
+  return { url, headers, call, wait, pidFile, worker }
 }
 
 test('serves the TypeScript panel as browser JavaScript', async t => {
@@ -83,6 +97,28 @@ test('serves the TypeScript panel as browser JavaScript', async t => {
   const source = await script.text()
   assert.match(source, /connect\(\)/)
   assert.doesNotThrow(() => new Script(source))
+})
+
+test('a late Stop does not leave a request error over a completed report', async t => {
+  const { url, call, wait } = await panel(t, 'empty')
+  await call('start')
+  await wait(s => s.ended)
+  const source = await (await fetch(url.origin + '/panel.js')).text()
+  const nodes = new Map<string, { dataset: object; textContent?: string; onclick?: () => Promise<void> }>()
+  const document = {
+    getElementById(id: string) {
+      if (!nodes.has(id)) nodes.set(id, { dataset: {} })
+      return nodes.get(id)
+    }
+  }
+  await new Script(source).runInNewContext({
+    document, location: url, fetch: (path: string, init: RequestInit) => fetch(url.origin + path, init)
+  })
+  const stop = nodes.get('stop')?.onclick
+  assert.ok(stop)
+  await stop()
+  assert.equal(nodes.get('status')?.textContent, 'Completed')
+  assert.equal(nodes.get('issue')?.textContent, '')
 })
 
 test('requires a run-specific token and rejects other origins', async t => {
@@ -105,6 +141,22 @@ test('preserves long reports and arguments, coalesces info and never restarts on
   assert.equal(result.status, 'Completed')
   assert.deepEqual(result.messages, ['Warning: Keep', '/pipe ' + args])
   assert.deepEqual(await (await call('start')).json(), result)
+})
+
+test('keeps Unicode line and paragraph separators inside a single pi report', async t => {
+  const { call, wait } = await panel(t, 'unicode')
+  await call('start')
+  const result = await wait(s => s.ended)
+  assert.equal(result.status, 'Completed')
+  assert.deepEqual(result.messages, ['alpha\u2028beta\u2029gamma'])
+})
+
+test('reports a lost RPC connection even if pi stays alive', async t => {
+  const { call, wait } = await panel(t, 'disconnect')
+  await call('start')
+  const result = await wait(s => s.ended)
+  assert.equal(result.status, 'Failed')
+  assert.match(result.messages.join(' '), /closed.*RPC/i)
 })
 
 test('handles all dialogs, rejects stale or invalid replies', async t => {
@@ -168,6 +220,17 @@ test('Stop ends only its own run and subprocesses', async t => {
   }
 })
 
+test('terminating the worker cleans up the pi process tree', { skip: windows }, async t => {
+  const { call, wait, pidFile, worker } = await panel(t, 'hold')
+  await call('start')
+  await wait(s => s.info === 'Working')
+  const child = Number(readFileSync(pidFile, 'utf8'))
+  const exited = once(worker, 'exit', { signal: AbortSignal.timeout(6000) })
+  worker.kill()
+  await exited
+  assert.throws(() => process.kill(child, 0), { code: 'ESRCH' })
+})
+
 test('expires a question without consuming the next answer', async t => {
   const { call, wait } = await panel(t, 'timeout')
   await call('start')
@@ -180,6 +243,8 @@ test('expires a question without consuming the next answer', async t => {
 test('keeps the report if pi hangs after acknowledging the command', async t => {
   const { call, wait } = await panel(t, 'hang')
   await call('start')
+  const reported = await wait(s => s.status !== 'Running')
+  assert.equal(reported.status, 'Finishing')
   const result = await wait(s => s.ended)
   assert.equal(result.status, 'Completed')
   assert.deepEqual(result.messages, ['Report'])

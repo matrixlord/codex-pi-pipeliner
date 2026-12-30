@@ -25,7 +25,13 @@ for await (const line of createInterface({ input: process.stdin })) {
     emit({ type: 'response', id: request.id, success: true, data: { commands: [{ name: 'pipe', source }] } })
   } else if (request.type === 'prompt') {
     if (mode === 'missing') throw Error('Must not send a prompt')
-    if (mode === 'hang') {
+    if (mode === 'unicode') {
+      notify('alpha\u2028beta\u2029gamma')
+      done()
+    } else if (mode === 'disconnect') {
+      process.stdout.end()
+      setTimeout(() => process.exit(0), 6000)
+    } else if (mode === 'hang') {
       notify('Report')
       done()
       setInterval(() => {}, 1000)

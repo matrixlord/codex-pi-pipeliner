@@ -41,7 +41,11 @@ async function launch(event: Submission, args: string) {
     const link = new URL('codex://threads/' + thread)
     link.searchParams.set('browserUrl', url)
     const [file, params, launchOptions] = panelCommand(link.href)
-    await promisify(execFile)(file, params, { ...launchOptions, timeout: 5000 })
+    try {
+      await promisify(execFile)(file, params, { ...launchOptions, timeout: 5000 })
+    } catch {
+      throw new Error('Could not open the panel with ' + file + '. Check the Codex desktop installation.')
+    }
     if (worker.connected) worker.disconnect()
     worker.unref()
   } catch (error) {

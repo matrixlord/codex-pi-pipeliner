@@ -1,17 +1,23 @@
 # Codex Pi Pipeliner
 
-Run [Pipeliner](https://github.com/matrixlord/pi-pipeliner) workflows from Codex desktop. Type `pipe` and watch each step and its elapsed time beside your chat.
+A Codex desktop plugin that runs [Pipeliner](https://github.com/matrixlord/pi-pipeliner) pipelines. Pipeliner is the [pi](https://pi.dev) extension that runs multi-step LLM workflows. Type `pipe <pipeline-name>` in Codex and watch the running steps and their elapsed time beside your chat.
+
+To write pipelines, see the [Pipeliner documentation](https://github.com/matrixlord/pi-pipeliner#readme).
 
 ## Install
 
 Install [pi](https://pi.dev) and [Pipeliner](https://github.com/matrixlord/pi-pipeliner#install). Enable the built-in browser in Codex desktop. Linux also needs `xdg-open`.
+
+In Codex desktop, open **Plugins → Add → Add a marketplace**. Enter `matrixlord/codex-pi-pipeliner` in **Source**, click **Add marketplace**, then install **pi-pipeliner**.
+
+Or, if you have Codex CLI, run these commands in a terminal.
 
 ```bash
 codex plugin marketplace add https://github.com/matrixlord/codex-pi-pipeliner.git
 codex plugin add pi-pipeliner@codex-pi-pipeliner
 ```
 
-Before using `pipe`, approve the hook in **either** Codex CLI **or** Codex desktop. Until then, Codex may send your `pipe` command to the model as a regular prompt.
+Before using `pipe`, approve the hook in **either** Codex CLI **or** Codex desktop. Until then, Codex may send your `pipe` command to the model as a regular prompt. Review the hook again if Codex asks after an update.
 
 ### Codex CLI
 
@@ -29,7 +35,7 @@ Before using `pipe`, approve the hook in **either** Codex CLI **or** Codex deskt
 
 ## Use
 
-Open a local Codex chat in a project you trust in pi. Type `pipe` without a slash.
+Open a local Codex desktop chat in your project folder. Type `pipe` followed by the pipeline name, without a slash.
 
 ```text
 pipe [--debug] <pipeline-name> [your text]
@@ -37,13 +43,19 @@ pipe [--debug] <pipeline-name> [your text]
 
 `pipe feature Add a dark mode switch` runs `.pi/pipelines/feature.json` from [Pipeliner’s quick start](https://github.com/matrixlord/pi-pipeliner#quick-start).
 
-Keep chatting while the pipeline runs. Answer questions and read the final report in the panel. Press **Stop** to cancel. Closing the panel leaves the pipeline running.
+If Pipeliner reports that the project is untrusted, open pi in that folder, run `/trust` and restart pi.
+
+The pipeline runs in the background, so you can keep talking to Codex. Answer questions and read the final report in the panel. Press **Stop** to cancel. Closing the panel leaves the pipeline running.
 
 ## How it works
 
-The hook stops the turn before Codex calls the model. When the panel opens, the plugin starts pi locally in [RPC mode](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/rpc.md) and sends it `/pipe` with your arguments. Steps use your pi settings, extensions and models. The report stays out of the chat.
+The trusted hook stops the Codex turn before the model runs and opens the panel beside your chat. Launching the pipeline uses no Codex model tokens. The report stays out of the chat.
 
-Keep the panel URL private. It grants control of that run.
+When the panel connects, the plugin starts your own `pi` in [RPC mode](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/rpc.md) with your settings, extensions and models. It checks for Pipeliner’s `/pipe` command before sending your arguments. Pipeline steps can use tokens through pi.
+
+The panel shows warnings and errors from pi, including errors about missing step types. The plugin reports if pi fails to start, Pipeliner is missing or pi stops before the pipeline ends.
+
+Keep the panel URL private. It grants control of that run. Once the run ends, the local server shuts down after about an hour of inactivity.
 
 ## Development
 
@@ -51,5 +63,3 @@ Keep the panel URL private. It grants control of that run.
 npm ci
 npm test
 ```
-
-The panel uses the undocumented `browserUrl` parameter.

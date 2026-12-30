@@ -1,5 +1,4 @@
 import { execFileSync, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
-import { createInterface } from 'node:readline'
 import { piCommand, taskkill } from './platform.ts'
 import { protocol } from './protocol.ts'
 
@@ -10,6 +9,7 @@ export function createRun(args: string) {
   const { state } = rpc
   let child: ChildProcessWithoutNullStreams
   let stopped = false
+  let disconnected: NodeJS.Timeout | undefined
   let shutdown: NodeJS.Timeout | undefined
   let force: NodeJS.Timeout | undefined
 
@@ -49,6 +49,7 @@ export function createRun(args: string) {
     }
     signalGroup('SIGTERM')
     force = setTimeout(() => {
+      force = undefined
       signalGroup('SIGKILL')
       child.stdout.destroy()
       child.stderr.destroy()
@@ -57,6 +58,7 @@ export function createRun(args: string) {
   }
 
   function close() {
+    state.status = 'Finishing'
     child.stdin.end()
     state.dialog = null
     shutdown = setTimeout(terminate, 5000)
@@ -70,26 +72,53 @@ export function createRun(args: string) {
     return true
   }
 
+  function lostConnection() {
+    if (state.status !== 'Running' || disconnected) return
+    disconnected = setTimeout(() => {
+      if (state.status !== 'Running') return
+      rpc.error('pi closed the RPC connection before the pipeline finished.')
+      terminate()
+    }, 250)
+  }
+
+  function receive(line: string) {
+    if (state.status !== 'Running') return
+    try {
+      rpc.receive(JSON.parse(line))
+    } catch (e) {
+      rpc.error('Invalid pi RPC output. ' + (e instanceof Error ? e.message : String(e)))
+      terminate()
+    }
+  }
+
   function start() {
     if (child || state.ended) return
     state.started = Date.now()
     state.status = 'Running'
     child = spawn(...piCommand())
     child.once('error', e => rpc.error('Could not start pi. ' + e.message))
-    child.stdin.on('error', () => {})
+    child.stdin.on('error', lostConnection)
+    child.stdout.on('error', lostConnection)
+    child.stderr.on('error', error => rpc.keep(error.message))
     child.stderr.setEncoding('utf8').on('data', text => {
       if (!stopped) rpc.keep(text)
     })
-    createInterface({ input: child.stdout, crlfDelay: Infinity }).on('line', line => {
-      if (state.status === 'Stopping' || shutdown) return
-      try {
-        rpc.receive(JSON.parse(line))
-      } catch (e) {
-        rpc.error('Invalid pi RPC output. ' + (e instanceof Error ? e.message : String(e)))
-        terminate()
+    let pending = ''
+    child.stdout.setEncoding('utf8').on('data', (text: string) => {
+      let start = 0
+      for (let end = text.indexOf('\n'); end !== -1; end = text.indexOf('\n', start)) {
+        receive(pending + text.slice(start, end))
+        pending = ''
+        start = end + 1
       }
+      pending += text.slice(start)
+    })
+    child.stdout.once('end', () => {
+      if (pending) receive(pending)
+      lostConnection()
     })
     child.once('close', (code, signal) => {
+      clearTimeout(disconnected)
       clearTimeout(shutdown)
       if (state.ended || (force && signalGroup(0))) return
       clearTimeout(force)

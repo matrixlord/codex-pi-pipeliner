@@ -59,12 +59,15 @@ export async function openPanel(run: ReturnType<typeof createRun>) {
   if (!address || typeof address === 'string') throw new Error('Missing panel address')
   const host = '127.0.0.1:' + address.port
   const origin = 'http://' + host
+  function close() {
+    clearInterval(expiry)
+    server.close()
+  }
   const expiry = setInterval(() => {
     if (!run.state.started && Date.now() - lastSeen > 120000 ||
         run.state.ended && Date.now() - Math.max(lastSeen, run.state.ended) > 3600000) {
-      clearInterval(expiry)
-      server.close()
+      close()
     }
   }, 30000)
-  return origin + '/#' + token
+  return { url: origin + '/#' + token, close }
 }
